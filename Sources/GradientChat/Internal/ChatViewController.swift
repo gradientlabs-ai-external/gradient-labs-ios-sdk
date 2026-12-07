@@ -13,6 +13,7 @@ final class ChatViewController: UIViewController {
     private var lastLoadedTags: [String]
     private var mainFrameLoadFailed = false
     private var didMoveVoiceOverFocus = false
+    private let dismissal = ChatDismissal()
     let interactiveToolCompletions = InteractiveToolCompletionCoordinator()
 
     var webView: WKWebView?
@@ -256,12 +257,23 @@ final class ChatViewController: UIViewController {
         return button
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        dismissal.wasShown = true
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if isBeingDismissed || presentingViewController == nil {
-            interactiveToolCompletions.failAll(with: .chatNotPresented)
-            GradientChat.chatDismissed(self)
+            reportDismissed()
         }
+    }
+
+    /// The chat screen has left for good. Safe to call more than once.
+    func reportDismissed() {
+        guard dismissal.claimReport() else { return }
+        interactiveToolCompletions.failAll(with: .chatNotPresented)
+        GradientChat.chatDismissed(self)
     }
 
     deinit {
@@ -271,6 +283,18 @@ final class ChatViewController: UIViewController {
         webView?.configuration.userContentController.removeScriptMessageHandler(
             forName: WidgetBridge.handlerName
         )
+        // Dismissed while a full-screen presentation (e.g. the camera) covered
+        // the chat: viewDidDisappear ran when the cover appeared, so nothing
+        // else sees the chat leave.
+        let dismissal = dismissal
+        let completions = interactiveToolCompletions
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard dismissal.claimReport() else { return }
+                completions.failAll(with: .chatNotPresented)
+                GradientChat.dispatchDismissed()
+            }
+        }
     }
 }
 
@@ -354,34 +378,5 @@ extension ChatViewController: WKNavigationDelegate {
             "Widget load failed: \(nsError.code) \(nsError.localizedDescription, privacy: .public)"
         )
         GradientChat.dispatchUnavailable(.failedToLoad)
-    }
-}
-
-// MARK: - UIScrollViewDelegate
-
-extension ChatViewController: UIScrollViewDelegate {
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if scrollView.contentOffset != .zero {
-            scrollView.contentOffset = .zero
-        }
-    }
-}
-
-// MARK: - WKUIDelegate
-
-extension ChatViewController: WKUIDelegate {
-    /// target=_blank links don't reach decidePolicyFor as a same-WebView
-    /// navigation; open them externally instead of spawning a child WebView.
-    func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        if let url = navigationAction.request.url {
-            let external = ChatNavigationPolicy.strippingFragment(url)
-            UIApplication.shared.open(external, options: [:], completionHandler: nil)
-        }
-        return nil
     }
 }

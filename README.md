@@ -40,7 +40,7 @@ Call `GradientChat.logout()` on sign-out.
 
 ## Listener callbacks
 
-`GradientChatListener` has three methods (all optional, all called on the main
+`GradientChatListener` has four methods (all optional, all called on the main
 thread). Register with `GradientChat.addListener(_:)`; listeners are held weakly,
 so keep a strong reference.
 
@@ -57,6 +57,10 @@ func onChatEvent(_ event: GradientChatEvent)              // .started(conversati
 
 // The chat can't be shown — hide the entry point or show your own fallback.
 func onChatUnavailable(_ reason: GradientChatUnavailableReason)  // .notAvailable, .failedToLoad
+
+// The chat screen closed, whatever closed it. Called once per close, not when
+// something is presented over the chat.
+func onChatDismissed()
 ```
 
 For `.deeplinkRequested`, open the screen the URL points to. When `requestID`

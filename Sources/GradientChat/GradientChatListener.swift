@@ -41,6 +41,13 @@ public protocol GradientChatListener: AnyObject {
     /// The chat can't be shown. See ``GradientChatUnavailableReason``. The host
     /// can hide the entry point or surface its own fallback UI.
     func onChatUnavailable(_ reason: GradientChatUnavailableReason)
+
+    /// The chat screen closed, whatever closed it: the user,
+    /// ``GradientChat/dismiss(animated:)``, ``GradientChat/logout()``, or your
+    /// app dismissing the screen that presented the chat. Called once per
+    /// close. Not called when a screen is presented over the chat (a photo
+    /// picker, a share sheet, or your own screen).
+    func onChatDismissed()
 }
 
 public extension GradientChatListener {
@@ -49,4 +56,6 @@ public extension GradientChatListener {
     func onChatEvent(_ event: GradientChatEvent) {}
 
     func onChatUnavailable(_ reason: GradientChatUnavailableReason) {}
+
+    func onChatDismissed() {}
 }
