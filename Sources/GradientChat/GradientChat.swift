@@ -89,7 +89,8 @@ public enum GradientChat {
         liveChat?.reload(ifChangedJwt: jwt, conversationToken: resolvedToken, tags: current.tags)
     }
 
-    /// Register a listener for SDK callbacks (auth errors, load failures).
+    /// Register a listener for SDK callbacks (auth errors, load failures,
+    /// the chat closing).
     /// Each registered listener receives every callback. Adding the same
     /// instance twice is a no-op. Listeners are held weakly — keep a strong
     /// reference for as long as you want callbacks.
@@ -160,8 +161,11 @@ public enum GradientChat {
     /// open. Unlike `logout`, the JWT stays so the conversation resumes on the
     /// next `present`.
     public static func dismiss(animated: Bool = true) {
-        liveChat?.presentingViewController?.dismiss(animated: animated)
+        let chat = liveChat
         liveChat = nil
+        chat?.presentingViewController?.dismiss(animated: animated) {
+            chat?.reportDismissed()
+        }
     }
 
     // MARK: - Internal
@@ -176,6 +180,7 @@ public enum GradientChat {
 
     static func chatDismissed(_ chat: ChatViewController) {
         if liveChat === chat { liveChat = nil }
+        dispatchDismissed()
     }
 
     /// The widget resolved its effective theme; restyle the native chrome.
@@ -217,6 +222,12 @@ public enum GradientChat {
     static func dispatchUnavailable(_ reason: GradientChatUnavailableReason) {
         for case let listener as GradientChatListener in listeners.allObjects {
             listener.onChatUnavailable(reason)
+        }
+    }
+
+    static func dispatchDismissed() {
+        for case let listener as GradientChatListener in listeners.allObjects {
+            listener.onChatDismissed()
         }
     }
 }
