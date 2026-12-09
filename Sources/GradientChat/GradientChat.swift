@@ -21,7 +21,7 @@ public enum GradientChat {
     private static let listeners = NSHashTable<AnyObject>.weakObjects()
     private static weak var liveChat: ChatViewController?
 
-    /// Initialise the SDK. Call once before presenting the chat (e.g. at app
+    /// Initialise the SDK. Call once before showing the chat (e.g. at app
     /// launch). `debug` is for local development only — omit in production.
     public static func boot(config: GradientChatConfig, debug: GradientChatDebugConfig? = nil) {
         self.config = config
@@ -36,12 +36,21 @@ public enum GradientChat {
         }
         debugConfig = nil
         #endif
+        liveChat?.applyIdentity()
     }
 
     /// Opens the chat UI as a full-screen modal over `presenter`. `boot` must
     /// have been called first. No-op (with a warning) after `logout` until a
     /// fresh JWT is supplied via `setUserJwt` or `boot`. If the chat is already
     /// on screen, reloads only when the JWT changed.
+    @available(
+        *,
+        deprecated,
+        message: """
+        Place GradientChatViewController (UIKit) or GradientChatView (SwiftUI) in your own screen instead. \
+        present(from:) will be removed in a future release.
+        """
+    )
     public static func present(from presenter: UIViewController) {
         guard let cfg = config else {
             preconditionFailure("GradientChat.boot(...) must be called before present(...)")
@@ -55,17 +64,11 @@ public enum GradientChat {
             )
             return
         }
-        if let live = liveChat {
-            live.reload(ifChangedJwt: cfg.userJwt, conversationToken: cfg.conversationToken, tags: cfg.tags)
+        if let live = liveChat, live.closesItself {
+            live.applyIdentity()
             return
         }
-        let chat = ChatViewController(
-            widgetOrigin: widgetOrigin(),
-            jwt: cfg.userJwt,
-            conversationToken: cfg.conversationToken,
-            tags: cfg.tags,
-            shortSession: shortSession()
-        )
+        let chat = ChatViewController(showNavigationBar: true, closesItself: true)
         liveChat = chat
         presenter.present(chat, animated: true)
     }
@@ -86,7 +89,23 @@ public enum GradientChat {
             conversationToken: resolvedToken,
             tags: current.tags
         )
-        liveChat?.reload(ifChangedJwt: jwt, conversationToken: resolvedToken, tags: current.tags)
+        liveChat?.applyIdentity()
+    }
+
+    /// Ends the conversation in progress, as the chat's own "End chat" button
+    /// does but without its confirmation prompt: show your own first if you
+    /// want one. `completion` receives `false` when there was nothing to end
+    /// (no chat on screen, no conversation yet, or it has already ended).
+    /// ``GradientChatEvent/ended`` follows once the conversation has ended.
+    public static func endConversation(completion: ((Bool) -> Void)? = nil) {
+        runConversationCommand("endConversation", completion: completion)
+    }
+
+    /// Starts a new conversation in place of one that has ended, as the chat's
+    /// own "Start new chat" button does. `completion` receives `false` when
+    /// there is no chat on screen or its conversation is still in progress.
+    public static func startNewConversation(completion: ((Bool) -> Void)? = nil) {
+        runConversationCommand("startNewConversation", completion: completion)
     }
 
     /// Register a listener for SDK callbacks (auth errors, load failures,
@@ -145,27 +164,33 @@ public enum GradientChat {
         }
     }
 
-    /// Call when the user logs out of the host app. Clears the user JWT (so
-    /// `present` is a no-op until a fresh one is supplied) and closes the chat
-    /// screen if it's open. Idempotent.
+    /// Call when the user logs out of the host app. Clears the user JWT and
+    /// signs the chat out if it is on screen (a chat opened with the deprecated
+    /// `present(from:)` closes instead). The chat stays signed out until a
+    /// fresh JWT is supplied via `setUserJwt` or `boot`. Idempotent.
     public static func logout() {
         guard let current = config else {
             log.warning("logout() called before boot(); nothing to clear.")
             return
         }
         config = GradientChatConfig(widgetKey: current.widgetKey, userJwt: "")
-        dismiss()
+        if let chat = liveChat, !chat.closesItself {
+            chat.loggedOut()
+        } else {
+            dismissPresentedChat(animated: true)
+        }
     }
 
-    /// Closes the chat screen, along with anything presented over it, if it's
-    /// open. Unlike `logout`, the JWT stays so the conversation resumes on the
-    /// next `present`.
+    /// Closes the chat screen opened by `present(from:)`, along with anything
+    /// presented over it, if it's open. Unlike `logout`, the JWT stays so the
+    /// conversation resumes next time.
+    @available(
+        *,
+        deprecated,
+        message: "Goes away with present(from:). A chat placed in your own screen closes when your screen does."
+    )
     public static func dismiss(animated: Bool = true) {
-        let chat = liveChat
-        liveChat = nil
-        chat?.presentingViewController?.dismiss(animated: animated) {
-            chat?.reportDismissed()
-        }
+        dismissPresentedChat(animated: animated)
     }
 
     // MARK: - Internal
@@ -178,6 +203,31 @@ public enum GradientChat {
         debugConfig?.shortSession ?? false
     }
 
+    static func currentConfig() -> GradientChatConfig? {
+        config
+    }
+
+    /// The most recently loaded chat is the one the SDK talks to.
+    static func chatLoaded(_ chat: ChatViewController) {
+        liveChat = chat
+    }
+
+    private static func dismissPresentedChat(animated: Bool) {
+        guard let chat = liveChat, chat.closesItself else { return }
+        liveChat = nil
+        chat.presentingViewController?.dismiss(animated: animated) {
+            chat.reportDismissed()
+        }
+    }
+
+    private static func runConversationCommand(_ name: String, completion: ((Bool) -> Void)?) {
+        guard let liveChat else {
+            completion?(false)
+            return
+        }
+        liveChat.runConversationCommand(name, completion: completion)
+    }
+
     static func chatDismissed(_ chat: ChatViewController) {
         if liveChat === chat { liveChat = nil }
         dispatchDismissed()
@@ -188,11 +238,15 @@ public enum GradientChat {
         liveChat?.applyWidgetTheme(isDark: isDark)
     }
 
-    /// The widget's in-header close button was tapped. Dismiss the chat
-    /// screen; unlike `logout`, the JWT stays so the conversation resumes on
-    /// the next `present`.
+    /// The user tapped Back in the widget's own navigation bar.
     static func closeRequested() {
-        dismiss()
+        if let chat = liveChat, !chat.closesItself {
+            for case let listener as GradientChatListener in listeners.allObjects {
+                listener.onChatCloseRequested()
+            }
+        } else {
+            dismissPresentedChat(animated: true)
+        }
     }
 
     static func interactiveToolCompletionReceived(

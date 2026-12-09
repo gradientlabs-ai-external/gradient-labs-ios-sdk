@@ -42,11 +42,22 @@ public protocol GradientChatListener: AnyObject {
     /// can hide the entry point or surface its own fallback UI.
     func onChatUnavailable(_ reason: GradientChatUnavailableReason)
 
-    /// The chat screen closed, whatever closed it: the user,
-    /// ``GradientChat/dismiss(animated:)``, ``GradientChat/logout()``, or your
-    /// app dismissing the screen that presented the chat. Called once per
-    /// close. Not called when a screen is presented over the chat (a photo
-    /// picker, a share sheet, or your own screen).
+    /// The user tapped Back in the chat's own navigation bar, in a chat you
+    /// placed in your own screen with ``GradientChatViewController`` or
+    /// ``GradientChatView``. That chat can't close itself, so navigate away
+    /// from the screen that shows it. Never called while the navigation bar is
+    /// hidden.
+    func onChatCloseRequested()
+
+    /// Deprecated: goes away with ``GradientChat/present(from:)``. A chat
+    /// placed in your own screen closes when your screen does.
+    ///
+    /// The chat screen opened by ``GradientChat/present(from:)`` closed,
+    /// whatever closed it: the user, ``GradientChat/dismiss(animated:)``,
+    /// ``GradientChat/logout()``, or your app dismissing the screen that
+    /// presented the chat. Called once per close. Not called when a screen is
+    /// presented over the chat (a photo picker, a share sheet, or your own
+    /// screen).
     func onChatDismissed()
 }
 
@@ -56,6 +67,8 @@ public extension GradientChatListener {
     func onChatEvent(_ event: GradientChatEvent) {}
 
     func onChatUnavailable(_ reason: GradientChatUnavailableReason) {}
+
+    func onChatCloseRequested() {}
 
     func onChatDismissed() {}
 }

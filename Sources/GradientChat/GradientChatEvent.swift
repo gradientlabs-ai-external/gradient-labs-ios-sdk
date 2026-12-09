@@ -23,8 +23,7 @@ public enum GradientChatEvent: Equatable, Sendable {
     /// interactive tool is waiting: open the native flow, then call
     /// ``GradientChat/completeInteractiveTool(requestID:result:)``. Without
     /// one (a link in an agent reply), just open the screen. Either way the
-    /// host chooses to present it over the chat or call
-    /// ``GradientChat/dismiss(animated:)`` first.
+    /// host chooses to show it over the chat or to leave the chat first.
     case deeplinkRequested(requestID: String?, url: URL)
 
     /// Who sent a ``messageReceived(messageId:sender:)``.

@@ -49,3 +49,36 @@ final class ChatDismissedTests: XCTestCase {
         XCTAssertFalse(dismissal.claimReport())
     }
 }
+
+private final class CloseCountingListener: GradientChatListener {
+    var closeRequestedCount = 0
+
+    func onChatCloseRequested() {
+        closeRequestedCount += 1
+    }
+}
+
+@MainActor
+final class ChatCloseRequestedTests: XCTestCase {
+    func testBackInAnEmbeddedChatAsksTheHostToClose() {
+        let listener = CloseCountingListener()
+        GradientChat.addListener(listener)
+        defer { GradientChat.removeListener(listener) }
+        GradientChat.boot(config: GradientChatConfig(widgetKey: "wpk_test", userJwt: ""))
+        let chat = GradientChatViewController()
+        chat.loadViewIfNeeded()
+
+        GradientChat.closeRequested()
+
+        XCTAssertEqual(listener.closeRequestedCount, 1)
+    }
+
+    func testConversationCommandsReportFailureWithoutALoadedChat() {
+        var results: [Bool] = []
+
+        GradientChat.endConversation { results.append($0) }
+        GradientChat.startNewConversation { results.append($0) }
+
+        XCTAssertEqual(results, [false, false])
+    }
+}
