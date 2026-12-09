@@ -29,6 +29,7 @@ final class ChatViewController: UIViewController {
     let widgetOriginURL: URL?
     let shortSession: Bool
     var loadedIdentity: Identity?
+    var logoutsSeen = 0
     var mainFrameLoadFailed = false {
         didSet { updateFallbackCloseButton() }
     }
@@ -168,7 +169,7 @@ final class ChatViewController: UIViewController {
         fallback.isHidden = true
         fallbackCloseButton = fallback
 
-        GradientChat.chatLoaded(self)
+        GradientChat.chatShown(self)
         applyIdentity()
     }
 
@@ -243,6 +244,8 @@ final class ChatViewController: UIViewController {
         if closesItself {
             dismissal.wasShown = true
         }
+        GradientChat.chatShown(self)
+        applyIdentity()
     }
 
     override func viewDidDisappear(_ animated: Bool) {

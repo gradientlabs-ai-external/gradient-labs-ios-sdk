@@ -3,9 +3,14 @@ import WebKit
 extension ChatViewController {
     /// Loads the widget with the SDK's current JWT, conversation token and
     /// tags, or passes them to the page already loaded. Does nothing while
-    /// they match what the page has, or while there is no JWT.
+    /// they match what the page has and it loaded, or while there is no JWT.
+    /// Signs the page out first if the host logged out since it was loaded.
     func applyIdentity() {
-        guard isViewLoaded, let identity = currentIdentity(), identity != loadedIdentity else { return }
+        guard isViewLoaded else { return }
+        if loadedIdentity != nil, logoutsSeen != GradientChat.logoutCount {
+            loggedOut()
+        }
+        guard let identity = currentIdentity(), identity != loadedIdentity || mainFrameLoadFailed else { return }
         guard let webView, loadedIdentity != nil, !mainFrameLoadFailed else {
             load(identity)
             return
@@ -24,8 +29,13 @@ extension ChatViewController {
     /// loaded with, so the next JWT is passed to it.
     func loggedOut() {
         loadedIdentity = nil
+        logoutsSeen = GradientChat.logoutCount
         interactiveToolCompletions.failAll(with: .chatNotPresented)
         webView?.evaluateJavaScript("window.GradientWidget?.logout()", completionHandler: nil)
+        // Keeps a page still loading from finishing signed in as the old user.
+        if webView?.isLoading == true {
+            webView?.stopLoading()
+        }
     }
 
     /// Runs `window.GradientWidget.<name>()`, which reports whether the widget
@@ -71,6 +81,7 @@ extension ChatViewController {
         }
         mainFrameLoadFailed = false
         loadedIdentity = identity
+        logoutsSeen = GradientChat.logoutCount
         webView?.load(URLRequest(url: url))
     }
 }
