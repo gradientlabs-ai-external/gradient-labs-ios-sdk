@@ -32,7 +32,7 @@ extension ChatViewController {
         logoutsSeen = GradientChat.logoutCount
         interactiveToolCompletions.failAll(with: .chatNotPresented)
         webView?.evaluateJavaScript("window.GradientWidget?.logout()", completionHandler: nil)
-        // Before the widget script runs, logout() above does nothing and the load would sign the old user in.
+        // Keeps a page still loading from finishing signed in as the old user.
         if webView?.isLoading == true {
             webView?.stopLoading()
         }
