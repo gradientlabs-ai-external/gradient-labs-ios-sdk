@@ -20,6 +20,7 @@ public enum GradientChat {
     private static var debugConfig: GradientChatDebugConfig?
     private static let listeners = NSHashTable<AnyObject>.weakObjects()
     private static weak var liveChat: ChatViewController?
+    private(set) static var logoutCount = 0
 
     /// Initialise the SDK. Call once before showing the chat (e.g. at app
     /// launch). `debug` is for local development only — omit in production.
@@ -174,6 +175,7 @@ public enum GradientChat {
             return
         }
         config = GradientChatConfig(widgetKey: current.widgetKey, userJwt: "")
+        logoutCount += 1
         if let chat = liveChat, !chat.closesItself {
             chat.loggedOut()
         } else {
@@ -207,8 +209,8 @@ public enum GradientChat {
         config
     }
 
-    /// The most recently loaded chat is the one the SDK talks to.
-    static func chatLoaded(_ chat: ChatViewController) {
+    /// The chat most recently loaded or shown is the one the SDK talks to.
+    static func chatShown(_ chat: ChatViewController) {
         liveChat = chat
     }
 
