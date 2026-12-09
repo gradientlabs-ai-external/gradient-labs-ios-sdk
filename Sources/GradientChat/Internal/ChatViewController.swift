@@ -1,17 +1,37 @@
 import UIKit
 import WebKit
 
-/// Full-screen chat screen: a WKWebView pointed at the hosted widget, plus a
-/// floating close button (the widget has no close affordance of its own yet).
+/// The chat itself: a WKWebView pointed at the hosted widget. Shown inside
+/// ``GradientChatViewController``, or full screen by the deprecated
+/// ``GradientChat/present(from:)``.
 @MainActor
 final class ChatViewController: UIViewController {
-    private let widgetOriginString: String
-    private let widgetOriginURL: URL?
-    private let shortSession: Bool
-    private var lastLoadedJwt: String
-    private var lastLoadedConversationToken: String?
-    private var lastLoadedTags: [String]
-    private var mainFrameLoadFailed = false
+    struct Identity: Equatable {
+        let jwt: String
+        let conversationToken: String?
+        let tags: [String]
+        let showNavigationBar: Bool
+    }
+
+    var showNavigationBar: Bool {
+        didSet {
+            guard showNavigationBar != oldValue else { return }
+            updateFallbackCloseButton()
+            applyIdentity()
+        }
+    }
+
+    /// True for the full-screen chat opened by `present(from:)`, which closes
+    /// itself. A chat placed in the host's own screen asks the host to close.
+    let closesItself: Bool
+
+    let widgetOriginString: String
+    let widgetOriginURL: URL?
+    let shortSession: Bool
+    var loadedIdentity: Identity?
+    var mainFrameLoadFailed = false {
+        didSet { updateFallbackCloseButton() }
+    }
     private var didMoveVoiceOverFocus = false
     private let dismissal = ChatDismissal()
     let interactiveToolCompletions = InteractiveToolCompletionCoordinator()
@@ -20,15 +40,17 @@ final class ChatViewController: UIViewController {
     private var bridge: WidgetBridge?
     private var fallbackCloseButton: UIButton?
 
-    init(widgetOrigin: String, jwt: String, conversationToken: String?, tags: [String], shortSession: Bool) {
-        self.widgetOriginString = widgetOrigin
-        self.widgetOriginURL = URL(string: widgetOrigin)
-        self.lastLoadedJwt = jwt
-        self.lastLoadedConversationToken = conversationToken
-        self.lastLoadedTags = tags
-        self.shortSession = shortSession
+    init(showNavigationBar: Bool, closesItself: Bool) {
+        self.showNavigationBar = showNavigationBar
+        self.closesItself = closesItself
+        let origin = GradientChat.widgetOrigin()
+        self.widgetOriginString = origin
+        self.widgetOriginURL = URL(string: origin)
+        self.shortSession = GradientChat.shortSession()
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
+        if closesItself {
+            modalPresentationStyle = .fullScreen
+        }
     }
 
     @available(*, unavailable)
@@ -141,42 +163,13 @@ final class ChatViewController: UIViewController {
         // The widget renders its own close button (which posts
         // gradient-widget:close through the bridge). This native one exists
         // only for the state where the widget never loaded — without it a
-        // main-frame load failure would trap the user in a full-screen modal.
+        // main-frame load failure would trap the user in a screen with no way out.
         let fallback = makeCloseButton()
         fallback.isHidden = true
         fallbackCloseButton = fallback
 
-        load(jwt: lastLoadedJwt, conversationToken: lastLoadedConversationToken, tags: lastLoadedTags)
-    }
-
-    /// Called when `present` finds the chat already on screen, and by
-    /// `setUserJwt`. Reload only if the JWT, conversation token or tags
-    /// actually changed under us, otherwise keep the live conversation as-is. A
-    /// nil `conversationToken` leaves the stored token unchanged; non-nil
-    /// replaces it.
-    func reload(ifChangedJwt jwt: String, conversationToken: String?, tags: [String]) {
-        let nextToken = conversationToken ?? lastLoadedConversationToken
-        guard jwt != lastLoadedJwt || nextToken != lastLoadedConversationToken || tags != lastLoadedTags
-        else { return }
-        lastLoadedJwt = jwt
-        lastLoadedConversationToken = nextToken
-        lastLoadedTags = tags
-        guard let webView, !mainFrameLoadFailed else {
-            load(jwt: jwt, conversationToken: nextToken, tags: tags)
-            return
-        }
-        // A fragment assignment fires the widget's hashchange JWT path without
-        // reloading the page, so the live conversation DOM is preserved.
-        let fragment = WidgetURL.fragment(
-            jwt: jwt,
-            conversationToken: nextToken,
-            tags: tags,
-            shortSession: shortSession
-        )
-        webView.evaluateJavaScript(
-            "location.hash = \(WidgetURL.jsString(fragment))",
-            completionHandler: nil
-        )
+        GradientChat.chatLoaded(self)
+        applyIdentity()
     }
 
     /// The widget resolved its theme (company setting or OS change). Match the
@@ -186,24 +179,6 @@ final class ChatViewController: UIViewController {
         view.backgroundColor = isDark
             ? UIColor(red: 0x02 / 255.0, green: 0x06 / 255.0, blue: 0x17 / 255.0, alpha: 1)
             : .white
-    }
-
-    private func load(jwt: String, conversationToken: String?, tags: [String]) {
-        guard let url = WidgetURL.load(
-            origin: widgetOriginString,
-            jwt: jwt,
-            conversationToken: conversationToken,
-            tags: tags,
-            shortSession: shortSession
-        ) else {
-            GradientChat.log.error("Invalid widget origin: \(self.widgetOriginString, privacy: .public)")
-            return
-        }
-        mainFrameLoadFailed = false
-        lastLoadedJwt = jwt
-        lastLoadedConversationToken = conversationToken
-        lastLoadedTags = tags
-        webView?.load(URLRequest(url: url))
     }
 
     // MARK: - Dynamic Type
@@ -231,6 +206,12 @@ final class ChatViewController: UIViewController {
         applyFontScale()
     }
 
+    /// Stands in for the widget's own Back while the widget failed to load. A
+    /// host that hid the widget's bar has its own way out.
+    private func updateFallbackCloseButton() {
+        fallbackCloseButton?.isHidden = !(mainFrameLoadFailed && (closesItself || showNavigationBar))
+    }
+
     private func makeCloseButton() -> UIButton {
         let button = UIButton(type: .system)
         let symbol = UIImage(
@@ -241,7 +222,7 @@ final class ChatViewController: UIViewController {
         button.setImage(symbol, for: .normal)
         button.accessibilityLabel = "Close chat"
         button.addAction(
-            UIAction { [weak self] _ in self?.dismiss(animated: true) },
+            UIAction { _ in GradientChat.closeRequested() },
             for: .touchUpInside
         )
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -259,12 +240,14 @@ final class ChatViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        dismissal.wasShown = true
+        if closesItself {
+            dismissal.wasShown = true
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if isBeingDismissed || presentingViewController == nil {
+        if closesItself, isBeingDismissed || presentingViewController == nil {
             reportDismissed()
         }
     }
@@ -290,9 +273,10 @@ final class ChatViewController: UIViewController {
         let completions = interactiveToolCompletions
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                guard dismissal.claimReport() else { return }
                 completions.failAll(with: .chatNotPresented)
-                GradientChat.dispatchDismissed()
+                if dismissal.claimReport() {
+                    GradientChat.dispatchDismissed()
+                }
             }
         }
     }
@@ -338,7 +322,6 @@ extension ChatViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         mainFrameLoadFailed = false
-        fallbackCloseButton?.isHidden = true
         // The document-start seed uses the scale captured at viewDidLoad; re-apply
         // here so a reload after a text-size change lands on the current value.
         applyFontScale()
@@ -366,13 +349,14 @@ extension ChatViewController: WKNavigationDelegate {
         }
         mainFrameLoadFailed = true
         interactiveToolCompletions.failAll(with: .widgetUnavailable)
-        fallbackCloseButton?.isHidden = false
         // The widget never rendered, so there's nothing on screen for VoiceOver to
         // read and the only control is the fallback close button. Announce the
         // failure so the user isn't stranded in a silent modal.
         UIAccessibility.post(
             notification: .announcement,
-            argument: "Couldn't load the chat. Use the close button to dismiss."
+            argument: closesItself
+                ? "Couldn't load the chat. Use the close button to dismiss."
+                : "Couldn't load the chat."
         )
         GradientChat.log.warning(
             "Widget load failed: \(nsError.code) \(nsError.localizedDescription, privacy: .public)"
