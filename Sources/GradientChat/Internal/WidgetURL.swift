@@ -14,9 +14,17 @@ enum WidgetURL {
     ///
     /// Each tag adds "&tag={value}"; the widget sanitises them.
     ///
-    /// "&platform=ios" always comes last and tells the widget which app it is
-    /// running in.
-    static func fragment(jwt: String, conversationToken: String?, tags: [String], shortSession: Bool) -> String {
+    /// "&platform=ios" tells the widget which app it is running in.
+    ///
+    /// "&navigation_bar=visible" or "hidden" always comes last and says whether
+    /// the widget draws its own navigation bar.
+    static func fragment(
+        jwt: String,
+        conversationToken: String?,
+        tags: [String],
+        shortSession: Bool,
+        showNavigationBar: Bool = true
+    ) -> String {
         var fragment = "#jwt=\(jwt)"
         if let conversationToken, !conversationToken.isEmpty {
             fragment += "&conversation_token=\(percentEncoded(conversationToken))"
@@ -28,6 +36,7 @@ enum WidgetURL {
             fragment += "&use_short_session=1"
         }
         fragment += "&platform=ios"
+        fragment += "&navigation_bar=\(showNavigationBar ? "visible" : "hidden")"
         return fragment
     }
 
@@ -36,9 +45,16 @@ enum WidgetURL {
         jwt: String,
         conversationToken: String?,
         tags: [String],
-        shortSession: Bool
+        shortSession: Bool,
+        showNavigationBar: Bool = true
     ) -> URL? {
-        let fragment = fragment(jwt: jwt, conversationToken: conversationToken, tags: tags, shortSession: shortSession)
+        let fragment = fragment(
+            jwt: jwt,
+            conversationToken: conversationToken,
+            tags: tags,
+            shortSession: shortSession,
+            showNavigationBar: showNavigationBar
+        )
         return URL(string: "\(origin)/\(fragment)")
     }
 
