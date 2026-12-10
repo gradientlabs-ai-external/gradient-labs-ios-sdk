@@ -64,8 +64,8 @@ final class ChatViewController: UIViewController {
         view.backgroundColor = .systemBackground
 
         let configuration = WKWebViewConfiguration()
-        // Persistent store so the widget's localStorage (conversation identity)
-        // survives across presents and app launches.
+        // Persistent store so the widget's cached light or dark theme survives
+        // app launches.
         configuration.websiteDataStore = .default()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
 
